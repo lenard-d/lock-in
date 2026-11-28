@@ -13,16 +13,18 @@ struct PreparationApp: App {
     var body: some Scene {
         Window("Rast", id: "preparation") {
             PreparationView()
-                .frame(minWidth: 485, minHeight: 480)
+                .frame(minWidth: 480, minHeight: 425)
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 555, height: 590)
+        .defaultSize(width: 580, height: 500)
     }
 }
 
 struct PreparationView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("examBrowser") private var browserID = ""
     @AppStorage("examEditor") private var editorID = ""
+    @AppStorage("examAppRules") private var appRules = ExamAppRules()
     @State private var browsers: [RestorableApp] = []
     @State private var editors: [RestorableApp] = []
     @State private var runningApps: [AppEntry] = []
@@ -41,27 +43,36 @@ struct PreparationView: View {
     private let workspace = NSWorkspace.shared.notificationCenter
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             modeHeader
+            Divider()
 
             if let sessionProblem {
                 feedback(sessionProblem, isProblem: true)
+                    .padding(.top, 12)
             } else if let actionMessage {
                 feedback(actionMessage, isProblem: actionProblem)
+                    .padding(.top, 12)
             }
 
             if let session {
                 activeSummary(session)
+                    .padding(.top, 14)
             } else {
                 preparationControls
-                Divider()
-                AppOverview(running: runningApps, examApps: examApps,
-                            refresh: refresh, refreshing: working || refreshingVPN)
+                AppOverview(rows: examApps.overview(from: runningApps)) { action, app in
+                    appRules.setAction(action, for: app)
+                }
+                .disabled(working)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
+        .tint(colorScheme == .dark
+              ? Color(red: 0.61, green: 0.84, blue: 0.77)
+              : Color(red: 0.10, green: 0.38, blue: 0.31))
+        .padding(.horizontal, 24)
+        .padding(.top, 14)
         .padding(.bottom, 14)
+        .background(Color(nsColor: .windowBackgroundColor))
         .task {
             refreshSetup()
             loadSession()
@@ -75,27 +86,19 @@ struct PreparationView: View {
         }
     }
 
-    @ViewBuilder
     private var modeHeader: some View {
-        let shape = RoundedRectangle(cornerRadius: 20)
-        if #available(macOS 26, *) {
-            modeControl.glassEffect(.regular, in: shape)
-        } else {
-            modeControl.background(.regularMaterial, in: shape)
-        }
-    }
-
-    private var modeControl: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 13) {
             Image(nsImage: NSApplication.shared.applicationIconImage)
                 .resizable().scaledToFit()
-                .frame(width: 38, height: 38)
+                .frame(width: 40, height: 40)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Prüfungsmodus").font(.title2.weight(.semibold))
-                Text(modeDescription).font(.callout)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text("Prüfungsmodus").font(.system(size: 24, weight: .semibold))
+                if session == nil && !examApps.isReady {
+                    Text("Wähle Browser und IDE.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer(minLength: 6)
             Toggle("Prüfungsmodus", isOn: Binding(
@@ -106,10 +109,9 @@ struct PreparationView: View {
             .toggleStyle(.switch)
             .controlSize(.large)
             .accessibilityHint(modeDescription)
-            .disabled(working || refreshingVPN || !sessionLoaded || (session == nil && examApps == nil))
+            .disabled(working || refreshingVPN || !sessionLoaded || (session == nil && !examApps.isReady))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.bottom, 14)
     }
 
     private var modeDescription: String {
@@ -119,10 +121,10 @@ struct PreparationView: View {
             }
             return "Der Prüfungsmodus ist eingeschaltet."
         }
-        if examApps == nil {
+        if !examApps.isReady {
             return "Wähle zuerst Browser und Entwicklungsumgebung."
         }
-        return "Öffnet Browser und Editor. Schließt die übrigen Apps."
+        return "Öffnet und schließt Apps nach deiner Auswahl."
     }
 
     private func feedback(_ message: String, isProblem: Bool) -> some View {
@@ -157,27 +159,28 @@ struct PreparationView: View {
     }
 
     private var preparationControls: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 20) {
                 setupPicker("Browser", prompt: "Browser wählen", selection: $browserID, choices: browsers)
-                setupPicker("Entwicklungsumgebung", prompt: "Editor wählen", selection: $editorID, choices: editors)
+                setupPicker("IDE", prompt: "IDE wählen", selection: $editorID, choices: editors)
             }
-            HStack {
+            HStack(spacing: 8) {
                 Toggle("Tailscale trennen", isOn: $disconnectTailscale)
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
                     .disabled(vpnState == .unavailable)
-                Spacer()
                 Text(vpnState?.rawValue ?? "Status wird geprüft …")
-                    .font(.callout)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
+        .padding(.vertical, 15)
         .disabled(working)
     }
 
     private func setupPicker(_ label: LocalizedStringKey, prompt: LocalizedStringKey,
                              selection: Binding<String>, choices: [RestorableApp]) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        HStack(spacing: 8) {
             Text(label).font(.callout.weight(.medium))
                 .accessibilityHidden(true)
             Picker(label, selection: availableChoice(selection, in: choices)) {
@@ -187,6 +190,7 @@ struct PreparationView: View {
                 }
             }
             .labelsHidden()
+            .pickerStyle(.menu)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -198,10 +202,10 @@ struct PreparationView: View {
         )
     }
 
-    private var examApps: ExamApps? {
-        guard let browser = browsers.first(where: { $0.bundleIdentifier == browserID }),
-              let editor = editors.first(where: { $0.bundleIdentifier == editorID }) else { return nil }
-        return ExamApps(browser: browser, editor: editor)
+    private var examApps: ExamApps {
+        ExamApps(browser: browsers.first { $0.bundleIdentifier == browserID },
+                 editor: editors.first { $0.bundleIdentifier == editorID },
+                 rules: appRules)
     }
 
     private func loadSession() {
@@ -230,12 +234,6 @@ struct PreparationView: View {
 
     private func refreshApps() {
         runningApps = RunningApps.snapshot()
-    }
-
-    private func refresh() {
-        refreshSetup()
-        loadSession()
-        Task { await refreshVPN() }
     }
 
     private func refreshSetup() {
@@ -277,7 +275,8 @@ struct PreparationView: View {
     }
 
     private func beginExam() async {
-        guard let examApps else { return }
+        let examApps = examApps
+        guard examApps.isReady else { return }
         let failures = await examApps.openRequired(using: RunningApps.reopen)
         guard failures.isEmpty else {
             showResult(["Konnte nicht geöffnet werden: \(failures.joined(separator: ", "))."], success: "")
@@ -309,7 +308,7 @@ struct PreparationView: View {
             if !targets.contains(where: RunningApps.isRunning) { break }
             try? await Task.sleep(for: .milliseconds(350))
         }
-        let stillOpen = targets.filter { RunningApps.isRunning(bundleIdentifier: $0.bundleIdentifier) }.map(\.name)
+        let stillOpen = targets.filter { RunningApps.isRunning(bundleIdentifier: $0.app.bundleIdentifier) }.map { $0.app.name }
         if !stillOpen.isEmpty {
             issues.append("Noch geöffnet: \(stillOpen.joined(separator: ", ")).")
         }
@@ -334,7 +333,7 @@ struct PreparationView: View {
         }
         saveSession(remaining.hasPendingChanges ? remaining : nil)
         refreshApps()
-        showResult(issues, success: "Vorherigen Zustand wiederhergestellt.")
+        showResult(issues, success: "Prüfungsmodus ausgeschaltet.")
     }
 
     private func showResult(_ issues: [String], success: String) {

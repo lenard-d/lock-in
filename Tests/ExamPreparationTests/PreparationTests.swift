@@ -2,23 +2,23 @@ import Foundation
 import Testing
 @testable import ExamPreparation
 
-private let idea = AppEntry(id: 1, name: "IntelliJ IDEA", bundleIdentifier: "com.jetbrains.intellij")
-private let zen = AppEntry(id: 2, name: "Zen", bundleIdentifier: "app.zen-browser.zen")
-private let safari = AppEntry(id: 3, name: "Safari", bundleIdentifier: "com.apple.Safari")
-private let mail = AppEntry(id: 4, name: "Mail", bundleIdentifier: "com.apple.mail")
-private let code = AppEntry(id: 5, name: "Visual Studio Code", bundleIdentifier: "com.microsoft.VSCode")
+private let idea = appEntry(1, "IntelliJ IDEA", "com.jetbrains.intellij")
+private let zen = appEntry(2, "Zen", "app.zen-browser.zen")
+private let safari = appEntry(3, "Safari", "com.apple.Safari")
+private let mail = appEntry(4, "Mail", "com.apple.mail")
+private let code = appEntry(5, "Visual Studio Code", "com.microsoft.VSCode")
 
 @Test func closesTheOtherEditorBrowserAndAppsRunningAtActivation() {
-    let exam = ExamApps(browser: installedApp(zen), editor: installedApp(code))
+    let exam = ExamApps(browser: zen.app, editor: code.app)
     #expect(exam.appsToClose(from: [idea, zen, safari, mail, code]).map(\.id) == [idea.id, safari.id, mail.id])
 
-    let changed = ExamApps(browser: installedApp(safari), editor: installedApp(idea))
+    let changed = ExamApps(browser: safari.app, editor: idea.app)
     #expect(changed.appsToClose(from: [idea, zen, safari, mail, code]).map(\.id) == [zen.id, mail.id, code.id])
 }
 
 @MainActor
 @Test func opensSelectedAppsEvenWhenNeitherWasRunning() async {
-    let exam = ExamApps(browser: installedApp(zen), editor: installedApp(code))
+    let exam = ExamApps(browser: zen.app, editor: code.app)
     let running = [mail, safari]
     var opened: [String] = []
     let failures = await exam.openRequired { app in
@@ -26,20 +26,77 @@ private let code = AppEntry(id: 5, name: "Visual Studio Code", bundleIdentifier:
         return true
     }
     #expect(failures.isEmpty)
-    #expect(opened == [code.bundleIdentifier, zen.bundleIdentifier])
+    #expect(opened == [code.app.bundleIdentifier, zen.app.bundleIdentifier])
     #expect(exam.appsToClose(from: running).map(\.id) == [mail.id, safari.id])
 }
 
 @MainActor
 @Test func reportsWhichRequiredAppFailedToOpen() async {
-    let exam = ExamApps(browser: installedApp(zen), editor: installedApp(idea))
-    let failures = await exam.openRequired { $0.bundleIdentifier != idea.bundleIdentifier }
-    #expect(failures == [idea.name])
+    var rules = ExamAppRules()
+    rules.setAction(.open, for: mail.app)
+    let exam = ExamApps(browser: zen.app, editor: idea.app, rules: rules)
+    let failures = await exam.openRequired { $0.bundleIdentifier == zen.app.bundleIdentifier }
+    #expect(failures == [idea.app.name, mail.app.name])
 }
 
-private func installedApp(_ app: AppEntry) -> RestorableApp {
-    RestorableApp(name: app.name, bundleIdentifier: app.bundleIdentifier,
-                  bundleURL: URL(filePath: "/Applications/\(app.name).app"))
+@Test @MainActor func appliesAllThreeAppActions() async throws {
+    var rules = ExamAppRules()
+    rules.setAction(.open, for: idea.app)
+    rules.setAction(.open, for: zen.app)
+    rules.setAction(.keepOpen, for: safari.app)
+    let savedRules = try #require(ExamAppRules(rawValue: rules.rawValue))
+    let exam = ExamApps(browser: zen.app, editor: code.app, rules: savedRules)
+
+    var opened: [RestorableApp] = []
+    let failures = await exam.openRequired { app in
+        opened.append(app)
+        return true
+    }
+    #expect(failures.isEmpty)
+    #expect(opened == [code.app, zen.app, idea.app])
+    #expect(exam.appsToClose(from: [zen, code, idea, mail, safari]).map(\.id) == [mail.id])
+}
+
+@Test func closeResetsAnAppToDefault() throws {
+    var rules = ExamAppRules()
+    rules.setAction(.keepOpen, for: mail.app)
+    rules.setAction(.close, for: mail.app)
+
+    let savedRules = try #require(ExamAppRules(rawValue: rules.rawValue))
+    #expect(savedRules.action(for: mail.app.bundleIdentifier) == .close)
+    #expect(savedRules.configuredApps.isEmpty)
+}
+
+@Test func overviewCombinesRequiredRunningAndConfiguredApps() throws {
+    var rules = ExamAppRules()
+    rules.setAction(.open, for: idea.app)
+    rules.setAction(.keepOpen, for: mail.app)
+    let exam = ExamApps(browser: safari.app, editor: code.app, rules: rules)
+    let rows = exam.overview(from: [mail, mail, safari])
+
+    #expect(rows.count == 4)
+    let browser = try #require(rows.first { $0.id == safari.app.bundleIdentifier })
+    #expect(browser.role == .browser)
+    #expect(browser.isRunning)
+    #expect(browser.action == .open)
+    #expect(!browser.hasRemovableRule)
+
+    let editor = try #require(rows.first { $0.id == code.app.bundleIdentifier })
+    #expect(editor.role == .editor)
+    #expect(!editor.isRunning)
+    #expect(editor.action == .open)
+
+    let added = try #require(rows.first { $0.id == idea.app.bundleIdentifier })
+    #expect(!added.isRunning)
+    #expect(added.hasRemovableRule)
+    let kept = try #require(rows.first { $0.id == mail.app.bundleIdentifier })
+    #expect(kept.isRunning)
+    #expect(kept.action == .keepOpen)
+}
+
+private func appEntry(_ id: Int32, _ name: String, _ bundleIdentifier: String) -> AppEntry {
+    AppEntry(id: id, app: RestorableApp(name: name, bundleIdentifier: bundleIdentifier,
+                                      bundleURL: URL(filePath: "/Applications/\(name).app")))
 }
 
 @Test func recognizesVPNStateWithoutTreatingUnknownAsDisconnected() {

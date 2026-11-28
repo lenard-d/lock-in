@@ -2,30 +2,7 @@ import AppKit
 
 struct AppEntry: Identifiable {
     let id: pid_t
-    let name: String
-    let bundleIdentifier: String
-}
-
-struct ExamApps {
-    let browser: RestorableApp
-    let editor: RestorableApp
-
-    func keepsOpen(_ app: AppEntry) -> Bool {
-        app.bundleIdentifier == browser.bundleIdentifier || app.bundleIdentifier == editor.bundleIdentifier
-    }
-
-    func appsToClose(from running: [AppEntry]) -> [AppEntry] {
-        running.filter { !keepsOpen($0) }
-    }
-
-    @MainActor
-    func openRequired(using open: (RestorableApp) async -> Bool) async -> [String] {
-        var failures: [String] = []
-        for app in [editor, browser] where !(await open(app)) {
-            failures.append(app.name)
-        }
-        return failures
-    }
+    let app: RestorableApp
 }
 
 @MainActor
@@ -49,14 +26,24 @@ enum RunningApps {
         NSWorkspace.shared.runningApplications.compactMap { app -> AppEntry? in
             guard let identifier = app.bundleIdentifier, let name = app.localizedName,
                   let url = app.bundleURL, !app.isTerminated,
-                  app != NSRunningApplication.current, identifier != "com.apple.finder" else { return nil }
+                  canConfigure(identifier) else { return nil }
             let isMenuBarApp = app.activationPolicy == .accessory
                 && !identifier.hasPrefix("com.apple.")
                 && !url.path.contains("/Contents/")
             guard app.activationPolicy == .regular || isMenuBarApp else { return nil }
-            return AppEntry(id: app.processIdentifier, name: name, bundleIdentifier: identifier)
+            return AppEntry(id: app.processIdentifier,
+                            app: RestorableApp(name: name, bundleIdentifier: identifier, bundleURL: url))
         }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        .sorted { $0.app.name.localizedStandardCompare($1.app.name) == .orderedAscending }
+    }
+
+    static func selectableApp(at url: URL) -> RestorableApp? {
+        guard let bundle = Bundle(url: url),
+              let identifier = bundle.bundleIdentifier, canConfigure(identifier),
+              bundle.object(forInfoDictionaryKey: "CFBundlePackageType") as? String == "APPL" else { return nil }
+        let name = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
+            ?? url.deletingPathExtension().lastPathComponent
+        return RestorableApp(name: name, bundleIdentifier: identifier, bundleURL: url)
     }
 
     static func browsers() -> [RestorableApp] {
@@ -80,15 +67,15 @@ enum RunningApps {
     static func restorationRecords(for entries: [AppEntry]) -> [RestorableApp] {
         var seen = Set<String>()
         return entries.compactMap { entry in
-            guard let url = matchingApp(entry)?.bundleURL,
-                  seen.insert(entry.bundleIdentifier).inserted else { return nil }
-            return RestorableApp(name: entry.name, bundleIdentifier: entry.bundleIdentifier, bundleURL: url)
+            guard matchingApp(entry) != nil,
+                  seen.insert(entry.app.bundleIdentifier).inserted else { return nil }
+            return entry.app
         }
     }
 
     static func requestQuit(_ entries: [AppEntry]) -> Set<String> {
         Set(entries.compactMap { entry in
-            matchingApp(entry)?.terminate() == true ? entry.bundleIdentifier : nil
+            matchingApp(entry)?.terminate() == true ? entry.app.bundleIdentifier : nil
         })
     }
 
@@ -119,7 +106,11 @@ enum RunningApps {
 
     private static func matchingApp(_ entry: AppEntry) -> NSRunningApplication? {
         guard let app = NSRunningApplication(processIdentifier: entry.id),
-              app.bundleIdentifier == entry.bundleIdentifier, !app.isTerminated else { return nil }
+              app.bundleIdentifier == entry.app.bundleIdentifier, !app.isTerminated else { return nil }
         return app
+    }
+
+    private static func canConfigure(_ identifier: String) -> Bool {
+        identifier != "com.apple.finder" && identifier != Bundle.main.bundleIdentifier
     }
 }
