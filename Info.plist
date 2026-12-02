@@ -5,13 +5,13 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>de</string>
     <key>CFBundleDisplayName</key>
-    <string>Rast</string>
+    <string>Lock In</string>
     <key>CFBundleExecutable</key>
     <string>ExamPreparation</string>
     <key>CFBundleIdentifier</key>
     <string>local.pruefungsvorbereitung.mac</string>
     <key>CFBundleName</key>
-    <string>Rast</string>
+    <string>Lock In</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+private let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Lock In"
+
 @MainActor
 final class PreparationDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -11,7 +13,7 @@ struct PreparationApp: App {
     @NSApplicationDelegateAdaptor(PreparationDelegate.self) private var delegate
 
     var body: some Scene {
-        Window("Rast", id: "preparation") {
+        Window(appName, id: "preparation") {
             PreparationView()
                 .frame(minWidth: 480, minHeight: 425)
         }
@@ -153,7 +155,7 @@ struct PreparationView: View {
                 }
             }
             Spacer(minLength: 0)
-            Button("Rast schließen") { NSApplication.shared.terminate(nil) }
+            Button("\(appName) schließen") { NSApplication.shared.terminate(nil) }
                 .disabled(working)
         }
     }
@@ -215,7 +217,7 @@ struct PreparationView: View {
             sessionProblem = nil
         } catch {
             sessionLoaded = false
-            sessionProblem = "Der gespeicherte Prüfungsmodus konnte nicht gelesen werden."
+            sessionProblem = "\(appName) konnte die gespeicherte Sitzung nicht lesen."
         }
     }
 
@@ -227,7 +229,7 @@ struct PreparationView: View {
             sessionProblem = nil
             return true
         } catch {
-            sessionProblem = "Der Prüfungsmodus konnte nicht gespeichert werden. Versuche es erneut."
+            sessionProblem = "\(appName) konnte die Sitzung nicht speichern. Versuche es erneut."
             return false
         }
     }
