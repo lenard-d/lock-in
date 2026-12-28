@@ -49,7 +49,7 @@ struct AppOverview: View {
         .alert("App konnte nicht hinzugefügt werden", isPresented: $appSelectionFailed) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Wähle eine macOS-App, die du im Prüfungsmodus verwenden möchtest.")
+            Text("Wähle eine macOS-App, die du verwenden möchtest.")
         }
     }
 
@@ -74,7 +74,7 @@ struct AppOverview: View {
         }
         .tableStyle(.bordered)
         .alternatingRowBackgrounds()
-        .accessibilityLabel("Apps im Prüfungsmodus")
+        .accessibilityLabel("Apps und Regeln")
         .contextMenu(forSelectionType: String.self) { ids in
             let editable = visible.filter { ids.contains($0.id) && $0.role == nil }
             if !editable.isEmpty {

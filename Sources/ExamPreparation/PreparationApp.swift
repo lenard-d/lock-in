@@ -14,7 +14,7 @@ struct PreparationApp: App {
 
     var body: some Scene {
         Window(appName, id: "preparation") {
-            PreparationView()
+            LockInView()
                 .frame(minWidth: 480, minHeight: 425)
         }
         .windowStyle(.hiddenTitleBar)
@@ -22,11 +22,21 @@ struct PreparationApp: App {
     }
 }
 
+struct LockInView: View {
+    @AppStorage("lockInMode") private var mode = LockInMode.exam
+
+    var body: some View {
+        // The new identity makes the view read the saved choices of the other mode.
+        PreparationView(mode: $mode).id(mode)
+    }
+}
+
 struct PreparationView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("examBrowser") private var browserID = ""
-    @AppStorage("examEditor") private var editorID = ""
-    @AppStorage("examAppRules") private var appRules = ExamAppRules()
+    @Binding private var mode: LockInMode
+    @AppStorage private var browserID: String
+    @AppStorage private var editorID: String
+    @AppStorage private var appRules: ExamAppRules
     @State private var browsers: [RestorableApp] = []
     @State private var editors: [RestorableApp] = []
     @State private var runningApps: [AppEntry] = []
@@ -36,13 +46,22 @@ struct PreparationView: View {
     @State private var actionMessage: String?
     @State private var actionProblem = false
     @State private var working = false
-    @State private var disconnectTailscale = true
+    @State private var disconnectTailscale: Bool
     @State private var vpnState: VPNState?
     @State private var refreshingVPN = false
 
     private let store = SessionStore.local
     private let tailscale = Tailscale()
     private let workspace = NSWorkspace.shared.notificationCenter
+
+    init(mode: Binding<LockInMode>) {
+        let current = mode.wrappedValue
+        _mode = mode
+        _browserID = AppStorage(wrappedValue: "", current.storageKey("Browser"))
+        _editorID = AppStorage(wrappedValue: "", current.storageKey("Editor"))
+        _appRules = AppStorage(wrappedValue: ExamAppRules(), current.storageKey("AppRules"))
+        _disconnectTailscale = State(initialValue: current == .exam)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -95,15 +114,15 @@ struct PreparationView: View {
                 .frame(width: 40, height: 40)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Prüfungsmodus").font(.system(size: 24, weight: .semibold))
+                Text(mode.title).font(.system(size: 24, weight: .semibold))
                 if session == nil && !examApps.isReady {
-                    Text("Wähle Browser und IDE.")
+                    Text(mode == .exam ? "Wähle Browser und IDE." : "Wähle einen Browser.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 6)
-            Toggle("Prüfungsmodus", isOn: Binding(
+            Toggle(mode.title, isOn: Binding(
                 get: { session != nil },
                 set: { active in Task { await changeMode(to: active) } }
             ))
@@ -121,10 +140,10 @@ struct PreparationView: View {
             if session.hasPendingChanges {
                 return "Ausschalten öffnet beendete Apps und stellt Tailscale bei Bedarf wieder her."
             }
-            return "Der Prüfungsmodus ist eingeschaltet."
+            return "Der \(mode.title) ist eingeschaltet."
         }
         if !examApps.isReady {
-            return "Wähle zuerst Browser und Entwicklungsumgebung."
+            return mode == .exam ? "Wähle zuerst Browser und Entwicklungsumgebung." : "Wähle zuerst einen Browser."
         }
         return "Öffnet und schließt Apps nach deiner Auswahl."
     }
@@ -138,12 +157,19 @@ struct PreparationView: View {
 
     private func activeSummary(_ session: ExamSession) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Vor der Prüfung").font(.headline)
-            Text("Schließe Webseiten und Projekte, die du in der Prüfung nicht verwenden darfst.")
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Schließe diese App vor Prüfungsbeginn. Öffne sie danach erneut und schalte den Prüfungsmodus aus.")
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            if mode == .exam {
+                Text("Vor der Prüfung").font(.headline)
+                Text("Schließe Webseiten und Projekte, die du in der Prüfung nicht verwenden darfst.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Schließe diese App vor Prüfungsbeginn. Öffne sie danach erneut und schalte den Prüfungsmodus aus.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Zeit zum Lernen").font(.headline)
+                Text("Du kannst diese App schließen. Öffne sie nach dem Lernen erneut und schalte den Lernmodus aus.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if session.hasPendingChanges {
                 Divider().padding(.vertical, 4)
                 Text("Beim Ausschalten").font(.headline)
@@ -162,9 +188,15 @@ struct PreparationView: View {
 
     private var preparationControls: some View {
         VStack(alignment: .leading, spacing: 11) {
+            Picker("Modus", selection: $mode) {
+                Text("Prüfung").tag(LockInMode.exam)
+                Text("Lernen").tag(LockInMode.study)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
             HStack(spacing: 20) {
                 setupPicker("Browser", prompt: "Browser wählen", selection: $browserID, choices: browsers)
-                setupPicker("IDE", prompt: "IDE wählen", selection: $editorID, choices: editors)
+                setupPicker("IDE", prompt: mode == .exam ? "IDE wählen" : "Ohne IDE", selection: $editorID, choices: editors)
             }
             HStack(spacing: 8) {
                 Toggle("Tailscale trennen", isOn: $disconnectTailscale)
@@ -207,7 +239,8 @@ struct PreparationView: View {
     private var examApps: ExamApps {
         ExamApps(browser: browsers.first { $0.bundleIdentifier == browserID },
                  editor: editors.first { $0.bundleIdentifier == editorID },
-                 rules: appRules)
+                 rules: appRules,
+                 mode: mode)
     }
 
     private func loadSession() {
@@ -335,11 +368,20 @@ struct PreparationView: View {
         }
         saveSession(remaining.hasPendingChanges ? remaining : nil)
         refreshApps()
-        showResult(issues, success: "Prüfungsmodus ausgeschaltet.")
+        showResult(issues, success: "\(mode.title) ausgeschaltet.")
     }
 
     private func showResult(_ issues: [String], success: String) {
         actionProblem = !issues.isEmpty
         actionMessage = actionProblem ? issues.joined(separator: " ") : success
+    }
+}
+
+private extension LockInMode {
+    var title: String {
+        switch self {
+        case .exam: "Prüfungsmodus"
+        case .study: "Lernmodus"
+        }
     }
 }

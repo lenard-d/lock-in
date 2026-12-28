@@ -6,6 +6,15 @@ enum ExamAppAction: String, CaseIterable, Codable {
     case close
 }
 
+/// Each mode keeps its own browser, IDE and app rules.
+enum LockInMode: String, CaseIterable {
+    case exam
+    case study
+
+    /// The exam keys are the names that earlier versions used, so saved choices stay.
+    func storageKey(_ setting: String) -> String { rawValue + setting }
+}
+
 struct ExamAppRules: RawRepresentable {
     private struct Rule: Codable {
         let app: RestorableApp
@@ -51,8 +60,9 @@ struct ExamApps {
     let browser: RestorableApp?
     let editor: RestorableApp?
     var rules = ExamAppRules()
+    var mode = LockInMode.exam
 
-    var isReady: Bool { browser != nil && editor != nil }
+    var isReady: Bool { browser != nil && (editor != nil || mode == .study) }
 
     var requiredApps: [RestorableApp] { [browser, editor].compactMap { $0 } }
 

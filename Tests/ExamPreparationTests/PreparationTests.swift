@@ -57,6 +57,20 @@ private let code = appEntry(5, "Visual Studio Code", "com.microsoft.VSCode")
     #expect(exam.appsToClose(from: [zen, code, idea, mail, safari]).map(\.id) == [mail.id])
 }
 
+@Test func examModeKeepsTheChoicesOfEarlierVersions() {
+    #expect(["Browser", "Editor", "AppRules"].map(LockInMode.exam.storageKey)
+        == ["examBrowser", "examEditor", "examAppRules"])
+}
+
+@Test func studyModeWorksWithoutAnIDE() {
+    #expect(ExamApps(browser: zen.app, editor: nil, mode: .study).isReady)
+    #expect(!ExamApps(browser: nil, editor: code.app, mode: .study).isReady)
+    #expect(!ExamApps(browser: zen.app, editor: nil).isReady)
+
+    let study = ExamApps(browser: zen.app, editor: nil, mode: .study)
+    #expect(study.appsToClose(from: [zen, code, mail]).map(\.id) == [code.id, mail.id])
+}
+
 @Test func closeResetsAnAppToDefault() throws {
     var rules = ExamAppRules()
     rules.setAction(.keepOpen, for: mail.app)
