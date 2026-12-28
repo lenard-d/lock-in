@@ -27,6 +27,12 @@ struct ExamAppRules: RawRepresentable {
         rules = [:]
     }
 
+    /// Tailscale is a menu bar app. Without this visible rule, study mode would ask it to quit.
+    init(initialFor mode: LockInMode, tailscale: RestorableApp?) {
+        self.init()
+        if mode == .study, let tailscale { setAction(.keepOpen, for: tailscale) }
+    }
+
     init?(rawValue: String) {
         guard let decoded = try? JSONDecoder().decode([String: Rule].self, from: Data(rawValue.utf8)) else {
             return nil

@@ -145,6 +145,22 @@ private func appEntry(_ id: Int32, _ name: String, _ bundleIdentifier: String) -
     #expect(result.message != nil)
 }
 
+@Test func onlyStudyModeKeepsTailscaleOpenByDefault() {
+    let tailscale = appEntry(6, "Tailscale", "io.tailscale.ipn.macsys")
+    func closed(in mode: LockInMode) -> [pid_t] {
+        let rules = ExamAppRules(initialFor: mode, tailscale: tailscale.app)
+        return ExamApps(browser: zen.app, editor: code.app, rules: rules, mode: mode)
+            .appsToClose(from: [zen, code, mail, tailscale]).map(\.id)
+    }
+    #expect(closed(in: .study) == [mail.id])
+    #expect(closed(in: .exam) == [mail.id, tailscale.id])
+
+    // The user can remove the default rule.
+    var rules = ExamAppRules(initialFor: .study, tailscale: tailscale.app)
+    rules.setAction(.close, for: tailscale.app)
+    #expect(rules.configuredApps.isEmpty)
+}
+
 @Test func absentVPNDoesNotRunACommand() async {
     let client = Tailscale(executable: nil) { _, _, _ in
         Issue.record("No command should run without a Tailscale installation")

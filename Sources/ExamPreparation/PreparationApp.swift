@@ -61,17 +61,10 @@ struct PreparationView: View {
         _mode = mode
         _browserID = AppStorage(wrappedValue: "", current.storageKey("Browser"))
         _editorID = AppStorage(wrappedValue: "", current.storageKey("Editor"))
-        _appRules = AppStorage(wrappedValue: Self.initialRules(for: current), current.storageKey("AppRules"))
+        let tailscaleApp = RunningApps.selectableApp(at: URL(filePath: "/Applications/Tailscale.app"))
+        _appRules = AppStorage(wrappedValue: ExamAppRules(initialFor: current, tailscale: tailscaleApp),
+                               current.storageKey("AppRules"))
         _disconnectTailscale = State(initialValue: current == .exam)
-    }
-
-    /// Tailscale is a menu bar app. Without this visible rule, study mode would ask it to quit.
-    private static func initialRules(for mode: LockInMode) -> ExamAppRules {
-        var rules = ExamAppRules()
-        if mode == .study, let tailscale = RunningApps.selectableApp(at: URL(filePath: "/Applications/Tailscale.app")) {
-            rules.setAction(.keepOpen, for: tailscale)
-        }
-        return rules
     }
 
     var body: some View {
