@@ -4,7 +4,7 @@ Lock In gets your Mac ready for a coding exam. Pick your browser and editor once
 
 ![Lock In showing the exam setup and app rules](docs/lock-in.png)
 
-Lock In shows its plan in a searchable table. Use the plus button to add an app that is closed. Lock In saves your choices for next time. It can disconnect Tailscale for the session and reconnect it afterward. You can quit Lock In during the exam and open it again to restore your apps.
+Lock In shows its plan in a searchable table. Use the plus button to add an app that is closed. Lock In saves your choices for next time. It can disconnect Tailscale for the session and reconnect it afterward. After you switch it on, it lists apps that are still open, for example because of an unsaved document, and can ask them to quit again. You can quit Lock In during the exam and open it again to restore your apps.
 
 ## Build
 

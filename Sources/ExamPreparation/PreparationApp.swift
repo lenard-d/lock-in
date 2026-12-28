@@ -58,6 +58,8 @@ struct PreparationView: View {
             }
 
             if let session {
+                openAppsCheck
+                    .padding(.top, 14)
                 activeSummary(session)
                     .padding(.top, 14)
             } else {
@@ -158,6 +160,28 @@ struct PreparationView: View {
             Button("\(appName) schließen") { NSApplication.shared.terminate(nil) }
                 .disabled(working)
         }
+    }
+
+    private var openAppsCheck: some View {
+        let names = appsStillOpen.joined(separator: ", ")
+        return VStack(alignment: .leading, spacing: 8) {
+            if names.isEmpty {
+                Label("Alle Apps, die du schließen wolltest, sind geschlossen.", systemImage: "checkmark.circle")
+            } else {
+                Label("Noch geöffnet", systemImage: "exclamationmark.triangle").font(.headline)
+                Text(names).lineLimit(3).help(names)
+                Text("Sichere offene Dokumente in diesen Apps. Die Liste aktualisiert sich von selbst.")
+                    .foregroundStyle(.secondary)
+                Button("Erneut schließen") { Task { await closeRemainingApps() } }
+                    .disabled(working)
+            }
+            Divider().padding(.vertical, 4)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var appsStillOpen: [String] {
+        RunningApps.uniqueApps(in: examApps.appsToClose(from: runningApps)).map(\.name)
     }
 
     private var preparationControls: some View {
@@ -306,16 +330,30 @@ struct PreparationView: View {
             issues.append("Prüfe Tailscale im Menü. Der Verbindungsstatus war unklar.")
         }
 
+        await waitForQuit(targets)
+        // The session view lists the apps that are still open, so the message does not repeat them.
+        guard !issues.isEmpty || appsStillOpen.isEmpty else { return }
+        showResult(issues, success: "Vorbereitung abgeschlossen.")
+    }
+
+    private func closeRemainingApps() async {
+        guard !working, var next = session else { return }
+        working = true
+        defer { working = false }
+        actionMessage = nil
+        let targets = examApps.appsToClose(from: RunningApps.snapshot())
+        next.close(RunningApps.restorationRecords(for: targets), save: saveSession) {
+            RunningApps.requestQuit(targets)
+        }
+        await waitForQuit(targets)
+    }
+
+    private func waitForQuit(_ targets: [AppEntry]) async {
         for _ in 0..<10 {
             if !targets.contains(where: RunningApps.isRunning) { break }
             try? await Task.sleep(for: .milliseconds(350))
         }
-        let stillOpen = targets.filter { RunningApps.isRunning(bundleIdentifier: $0.app.bundleIdentifier) }.map { $0.app.name }
-        if !stillOpen.isEmpty {
-            issues.append("Noch geöffnet: \(stillOpen.joined(separator: ", ")).")
-        }
         refreshApps()
-        showResult(issues, success: "Vorbereitung abgeschlossen.")
     }
 
     private func endExam(_ saved: ExamSession) async {

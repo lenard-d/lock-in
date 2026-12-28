@@ -19,6 +19,23 @@ struct ExamSession: Codable, Equatable {
         apps = failed
     }
 
+    /// Closes more apps during the session. It saves them before they quit, so a crash cannot lose them.
+    /// `quit` returns the bundle identifiers of the apps that accepted the request.
+    @MainActor
+    mutating func close(_ more: [RestorableApp], save: (ExamSession) -> Bool, quit: () -> Set<String>) {
+        let known = Set(apps.map(\.bundleIdentifier))
+        let added = more.filter { !known.contains($0.bundleIdentifier) }
+        var next = self
+        next.apps += added
+        guard save(next) else { return }
+
+        let accepted = quit()
+        let rejected = Set(added.map(\.bundleIdentifier)).subtracting(accepted)
+        next.apps.removeAll { rejected.contains($0.bundleIdentifier) }
+        self = next
+        if !rejected.isEmpty { _ = save(next) }
+    }
+
     var hasPendingChanges: Bool { reconnectTailscale || !apps.isEmpty }
 }
 

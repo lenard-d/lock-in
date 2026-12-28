@@ -65,12 +65,12 @@ enum RunningApps {
     }
 
     static func restorationRecords(for entries: [AppEntry]) -> [RestorableApp] {
+        uniqueApps(in: entries.filter(isRunning))
+    }
+
+    static func uniqueApps(in entries: [AppEntry]) -> [RestorableApp] {
         var seen = Set<String>()
-        return entries.compactMap { entry in
-            guard matchingApp(entry) != nil,
-                  seen.insert(entry.app.bundleIdentifier).inserted else { return nil }
-            return entry.app
-        }
+        return entries.map(\.app).filter { seen.insert($0.bundleIdentifier).inserted }
     }
 
     static func requestQuit(_ entries: [AppEntry]) -> Set<String> {
