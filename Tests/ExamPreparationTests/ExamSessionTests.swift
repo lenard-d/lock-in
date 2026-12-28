@@ -22,6 +22,13 @@ private let notes = RestorableApp(name: "Notes", bundleIdentifier: "com.apple.No
     #expect(try before.load() == nil)
 }
 
+@Test func sessionKeepsItsModeAndReadsFilesOfEarlierVersions() throws {
+    let study = ExamSession(mode: .study, apps: [notes], reconnectTailscale: false)
+    #expect(try JSONDecoder().decode(ExamSession.self, from: JSONEncoder().encode(study)) == study)
+    let earlier = Data(#"{"apps":[],"reconnectTailscale":true}"#.utf8)
+    #expect(try JSONDecoder().decode(ExamSession.self, from: earlier).mode == nil)
+}
+
 @Test func emptyActiveSessionDiffersFromDisabledMode() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

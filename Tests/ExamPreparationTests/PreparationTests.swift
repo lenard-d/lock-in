@@ -57,6 +57,20 @@ private let code = appEntry(5, "Visual Studio Code", "com.microsoft.VSCode")
     #expect(exam.appsToClose(from: [zen, code, idea, mail, safari]).map(\.id) == [mail.id])
 }
 
+@Test func examModeKeepsTheChoicesOfEarlierVersions() {
+    #expect(["Browser", "Editor", "AppRules"].map(LockInMode.exam.storageKey)
+        == ["examBrowser", "examEditor", "examAppRules"])
+}
+
+@Test func studyModeWorksWithoutAnIDE() {
+    #expect(ExamApps(browser: zen.app, editor: nil, mode: .study).isReady)
+    #expect(!ExamApps(browser: nil, editor: code.app, mode: .study).isReady)
+    #expect(!ExamApps(browser: zen.app, editor: nil).isReady)
+
+    let study = ExamApps(browser: zen.app, editor: nil, mode: .study)
+    #expect(study.appsToClose(from: [zen, code, mail]).map(\.id) == [code.id, mail.id])
+}
+
 @Test func closeResetsAnAppToDefault() throws {
     var rules = ExamAppRules()
     rules.setAction(.keepOpen, for: mail.app)
@@ -129,6 +143,22 @@ private func appEntry(_ id: Int32, _ name: String, _ bundleIdentifier: String) -
     let result = await client.setConnected(false)
     #expect(result.state == .connected)
     #expect(result.message != nil)
+}
+
+@Test func onlyStudyModeKeepsTailscaleOpenByDefault() {
+    let tailscale = appEntry(6, "Tailscale", "io.tailscale.ipn.macsys")
+    func closed(in mode: LockInMode) -> [pid_t] {
+        let rules = ExamAppRules(initialFor: mode, tailscale: tailscale.app)
+        return ExamApps(browser: zen.app, editor: code.app, rules: rules, mode: mode)
+            .appsToClose(from: [zen, code, mail, tailscale]).map(\.id)
+    }
+    #expect(closed(in: .study) == [mail.id])
+    #expect(closed(in: .exam) == [mail.id, tailscale.id])
+
+    // The user can remove the default rule.
+    var rules = ExamAppRules(initialFor: .study, tailscale: tailscale.app)
+    rules.setAction(.close, for: tailscale.app)
+    #expect(rules.configuredApps.isEmpty)
 }
 
 @Test func absentVPNDoesNotRunACommand() async {

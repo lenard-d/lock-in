@@ -7,6 +7,8 @@ struct RestorableApp: Codable, Equatable, Sendable {
 }
 
 struct ExamSession: Codable, Equatable {
+    /// Earlier versions wrote no mode. Their sessions are exam sessions.
+    var mode: LockInMode? = nil
     var apps: [RestorableApp]
     var reconnectTailscale: Bool
 
