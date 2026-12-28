@@ -7,7 +7,7 @@ enum ExamAppAction: String, CaseIterable, Codable {
 }
 
 /// Each mode keeps its own browser, IDE and app rules.
-enum LockInMode: String, CaseIterable {
+enum LockInMode: String, CaseIterable, Codable {
     case exam
     case study
 

@@ -23,7 +23,9 @@ struct PreparationApp: App {
 }
 
 struct LockInView: View {
-    @AppStorage("lockInMode") private var mode = LockInMode.exam
+    // A running session keeps its mode. Without one, always start with the stricter exam mode,
+    // so that a study day cannot leave study rules active for the next exam.
+    @State private var mode = (try? SessionStore.local.load())?.mode ?? .exam
 
     var body: some View {
         // The new identity makes the view read the saved choices of the other mode.
@@ -59,8 +61,17 @@ struct PreparationView: View {
         _mode = mode
         _browserID = AppStorage(wrappedValue: "", current.storageKey("Browser"))
         _editorID = AppStorage(wrappedValue: "", current.storageKey("Editor"))
-        _appRules = AppStorage(wrappedValue: ExamAppRules(), current.storageKey("AppRules"))
+        _appRules = AppStorage(wrappedValue: Self.initialRules(for: current), current.storageKey("AppRules"))
         _disconnectTailscale = State(initialValue: current == .exam)
+    }
+
+    /// Tailscale is a menu bar app. Without this visible rule, study mode would ask it to quit.
+    private static func initialRules(for mode: LockInMode) -> ExamAppRules {
+        var rules = ExamAppRules()
+        if mode == .study, let tailscale = RunningApps.selectableApp(at: URL(filePath: "/Applications/Tailscale.app")) {
+            rules.setAction(.keepOpen, for: tailscale)
+        }
+        return rules
     }
 
     var body: some View {
@@ -323,7 +334,7 @@ struct PreparationView: View {
         let reconnect = disconnectTailscale && stateBefore == .connected
         let targets = examApps.appsToClose(from: RunningApps.snapshot())
         let records = RunningApps.restorationRecords(for: targets)
-        var journal = ExamSession(apps: records, reconnectTailscale: reconnect)
+        var journal = ExamSession(mode: mode, apps: records, reconnectTailscale: reconnect)
         guard saveSession(journal) else { return }
 
         let accepted = RunningApps.requestQuit(targets)
