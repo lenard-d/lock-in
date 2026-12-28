@@ -67,6 +67,11 @@ private let code = appEntry(5, "Visual Studio Code", "com.microsoft.VSCode")
     #expect(savedRules.configuredApps.isEmpty)
 }
 
+@Test func closesNothingWhileTheBrowserOrIDEIsNotFound() {
+    #expect(ExamApps(browser: nil, editor: code.app).appsToClose(from: [zen, code, mail]).isEmpty)
+    #expect(ExamApps(browser: zen.app, editor: nil).appsToClose(from: [zen, code, mail]).isEmpty)
+}
+
 @Test func overviewCombinesRequiredRunningAndConfiguredApps() throws {
     var rules = ExamAppRules()
     rules.setAction(.open, for: idea.app)

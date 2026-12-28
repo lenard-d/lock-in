@@ -9,6 +9,8 @@ struct RestorableApp: Codable, Equatable, Sendable {
 struct ExamSession: Codable, Equatable {
     var apps: [RestorableApp]
     var reconnectTailscale: Bool
+    /// True after a restore that could not finish. The reopened apps must not count as "still open" then.
+    var restoring: Bool? = nil
 
     @MainActor
     mutating func restoreApps(using reopen: (RestorableApp) async -> Bool) async {

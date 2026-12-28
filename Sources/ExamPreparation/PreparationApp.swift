@@ -42,7 +42,10 @@ struct PreparationView: View {
 
     private let store = SessionStore.local
     private let tailscale = Tailscale()
-    private let workspace = NSWorkspace.shared.notificationCenter
+    // macOS sends no launch or quit notification for menu bar apps, so observe the list itself.
+    private static let runningAppsChanges = NSWorkspace.shared
+        .publisher(for: \.runningApplications, options: [.new])
+        .debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -58,10 +61,11 @@ struct PreparationView: View {
             }
 
             if let session {
-                openAppsCheck
-                    .padding(.top, 14)
-                activeSummary(session)
-                    .padding(.top, 14)
+                // Many open apps and a message can need more room than the smallest window has.
+                ViewThatFits(in: .vertical) {
+                    sessionView(session)
+                    ScrollView { sessionView(session) }
+                }
             } else {
                 preparationControls
                 AppOverview(rows: examApps.overview(from: runningApps)) { action, app in
@@ -82,8 +86,7 @@ struct PreparationView: View {
             loadSession()
             await refreshVPN()
         }
-        .onReceive(workspace.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in refreshApps() }
-        .onReceive(workspace.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in refreshApps() }
+        .onReceive(Self.runningAppsChanges) { _ in refreshApps() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshSetup()
             Task { await refreshVPN() }
@@ -160,6 +163,17 @@ struct PreparationView: View {
             Button("\(appName) schließen") { NSApplication.shared.terminate(nil) }
                 .disabled(working)
         }
+    }
+
+    private func sessionView(_ session: ExamSession) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if examApps.isReady && session.restoring != true {
+                openAppsCheck
+            }
+            activeSummary(session)
+        }
+        .padding(.top, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var openAppsCheck: some View {
@@ -368,6 +382,7 @@ struct PreparationView: View {
         }
 
         await remaining.restoreApps(using: RunningApps.reopen)
+        remaining.restoring = true
         if !remaining.apps.isEmpty {
             issues.append("Noch zu öffnen: \(remaining.apps.map(\.name).joined(separator: ", ")).")
         }
