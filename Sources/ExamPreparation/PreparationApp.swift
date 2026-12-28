@@ -380,6 +380,8 @@ struct PreparationView: View {
         saveSession(remaining.hasPendingChanges ? remaining : nil)
         refreshApps()
         showResult(issues, success: "\(mode.title) ausgeschaltet.")
+        // The window can stay open until the next exam, so study rules must not stay selected.
+        if session == nil { mode = .exam }
     }
 
     private func showResult(_ issues: [String], success: String) {
