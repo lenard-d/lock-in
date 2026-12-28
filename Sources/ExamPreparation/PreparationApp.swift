@@ -372,6 +372,9 @@ struct PreparationView: View {
 
     private func endExam(_ saved: ExamSession) async {
         var remaining = saved
+        // Save this first. Apps that open again now must not appear as "still open", also after a crash.
+        remaining.restoring = true
+        saveSession(remaining)
         var issues: [String] = []
         if remaining.reconnectTailscale {
             let result = await setVPN(connected: true)
@@ -382,7 +385,6 @@ struct PreparationView: View {
         }
 
         await remaining.restoreApps(using: RunningApps.reopen)
-        remaining.restoring = true
         if !remaining.apps.isEmpty {
             issues.append("Noch zu öffnen: \(remaining.apps.map(\.name).joined(separator: ", ")).")
         }
