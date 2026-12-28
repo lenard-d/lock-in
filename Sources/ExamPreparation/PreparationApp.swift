@@ -42,7 +42,10 @@ struct PreparationView: View {
 
     private let store = SessionStore.local
     private let tailscale = Tailscale()
-    private let workspace = NSWorkspace.shared.notificationCenter
+    // macOS sends no launch or quit notification for menu bar apps, so observe the list itself.
+    private static let runningAppsChanges = NSWorkspace.shared
+        .publisher(for: \.runningApplications, options: [.new])
+        .debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -58,8 +61,11 @@ struct PreparationView: View {
             }
 
             if let session {
-                activeSummary(session)
-                    .padding(.top, 14)
+                // Many open apps and a message can need more room than the smallest window has.
+                ViewThatFits(in: .vertical) {
+                    sessionView(session)
+                    ScrollView { sessionView(session) }
+                }
             } else {
                 preparationControls
                 AppOverview(rows: examApps.overview(from: runningApps)) { action, app in
@@ -80,8 +86,7 @@ struct PreparationView: View {
             loadSession()
             await refreshVPN()
         }
-        .onReceive(workspace.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in refreshApps() }
-        .onReceive(workspace.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in refreshApps() }
+        .onReceive(Self.runningAppsChanges) { _ in refreshApps() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             refreshSetup()
             Task { await refreshVPN() }
@@ -158,6 +163,39 @@ struct PreparationView: View {
             Button("\(appName) schließen") { NSApplication.shared.terminate(nil) }
                 .disabled(working)
         }
+    }
+
+    private func sessionView(_ session: ExamSession) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if examApps.isReady && session.restoring != true {
+                openAppsCheck
+            }
+            activeSummary(session)
+        }
+        .padding(.top, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var openAppsCheck: some View {
+        let names = appsStillOpen.joined(separator: ", ")
+        return VStack(alignment: .leading, spacing: 8) {
+            if names.isEmpty {
+                Label("Alle Apps, die du schließen wolltest, sind geschlossen.", systemImage: "checkmark.circle")
+            } else {
+                Label("Noch geöffnet", systemImage: "exclamationmark.triangle").font(.headline)
+                Text(names).lineLimit(3).help(names)
+                Text("Sichere offene Dokumente in diesen Apps. Die Liste aktualisiert sich von selbst.")
+                    .foregroundStyle(.secondary)
+                Button("Erneut schließen") { Task { await closeRemainingApps() } }
+                    .disabled(working)
+            }
+            Divider().padding(.vertical, 4)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var appsStillOpen: [String] {
+        RunningApps.uniqueApps(in: examApps.appsToClose(from: runningApps)).map(\.name)
     }
 
     private var preparationControls: some View {
@@ -306,20 +344,37 @@ struct PreparationView: View {
             issues.append("Prüfe Tailscale im Menü. Der Verbindungsstatus war unklar.")
         }
 
+        await waitForQuit(targets)
+        // The session view lists the apps that are still open, so the message does not repeat them.
+        guard !issues.isEmpty || appsStillOpen.isEmpty else { return }
+        showResult(issues, success: "Vorbereitung abgeschlossen.")
+    }
+
+    private func closeRemainingApps() async {
+        guard !working, var next = session else { return }
+        working = true
+        defer { working = false }
+        actionMessage = nil
+        let targets = examApps.appsToClose(from: RunningApps.snapshot())
+        next.close(RunningApps.restorationRecords(for: targets), save: saveSession) {
+            RunningApps.requestQuit(targets)
+        }
+        await waitForQuit(targets)
+    }
+
+    private func waitForQuit(_ targets: [AppEntry]) async {
         for _ in 0..<10 {
             if !targets.contains(where: RunningApps.isRunning) { break }
             try? await Task.sleep(for: .milliseconds(350))
         }
-        let stillOpen = targets.filter { RunningApps.isRunning(bundleIdentifier: $0.app.bundleIdentifier) }.map { $0.app.name }
-        if !stillOpen.isEmpty {
-            issues.append("Noch geöffnet: \(stillOpen.joined(separator: ", ")).")
-        }
         refreshApps()
-        showResult(issues, success: "Vorbereitung abgeschlossen.")
     }
 
     private func endExam(_ saved: ExamSession) async {
         var remaining = saved
+        // Save this first. Apps that open again now must not appear as "still open", also after a crash.
+        remaining.restoring = true
+        saveSession(remaining)
         var issues: [String] = []
         if remaining.reconnectTailscale {
             let result = await setVPN(connected: true)

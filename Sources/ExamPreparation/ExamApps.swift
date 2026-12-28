@@ -61,8 +61,10 @@ struct ExamApps {
             ? .open : rules.action(for: bundleIdentifier)
     }
 
+    /// Closes nothing while a required app is not found, for example during its update. Otherwise that app would close too.
     func appsToClose(from running: [AppEntry]) -> [AppEntry] {
-        running.filter { action(for: $0.app.bundleIdentifier) == .close }
+        guard isReady else { return [] }
+        return running.filter { action(for: $0.app.bundleIdentifier) == .close }
     }
 
     func overview(from running: [AppEntry]) -> [ExamAppRow] {
